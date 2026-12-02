@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows (fmt, clippy, testes, build)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain GNU
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal -c rustfmt -c clippy
+          rustup default stable-x86_64-pc-windows-gnu
+          echo "C:\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          rustc -vV
+      - uses: Swatinem/rust-cache@v2
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: testes
+        run: cargo test --workspace
+      - name: build release
+        run: cargo build --release -p editbd
+
+  integracao:
+    name: Integração com servidores (PostgreSQL, MariaDB, SQL Server)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: editbd
+          POSTGRES_PASSWORD: editbd_teste
+          POSTGRES_DB: editbd
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U editbd -d editbd" --health-interval 3s
+          --health-timeout 3s --health-retries 30
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root_teste
+          MARIADB_DATABASE: editbd
+          MARIADB_USER: editbd
+          MARIADB_PASSWORD: editbd_teste
+        ports: ["53306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 3s --health-timeout 3s --health-retries 40
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: EditBD_teste1
+        ports: ["51433:1433"]
+    env:
+      EDITBD_TESTE_PG_URL: postgres://editbd:editbd_teste@127.0.0.1:55432/editbd
+      EDITBD_TESTE_MYSQL_URL: mysql://editbd:editbd_teste@127.0.0.1:53306/editbd
+      EDITBD_TESTE_MSSQL_URL: mssql://sa:EditBD_teste1@127.0.0.1:51433/master
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Espera o SQL Server aceitar conexões
+        run: |
+          for i in $(seq 1 60); do
+            (echo > /dev/tcp/127.0.0.1/51433) 2>/dev/null && break
+            sleep 2
+          done
+          sleep 15
+      - name: testes de integração
+        run: cargo test -p editbd-nucleo --test servidores -- --ignored --test-threads=1

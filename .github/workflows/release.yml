@@ -1,0 +1,46 @@
+name: Release
+
+# Ao subir uma tag vX.Y.Z: se ainda não existe Release dessa tag, compila e cria
+# a Release com EditBD.exe e o SHA-256. Se a Release já foi criada à mão, não faz nada.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Já existe Release?
+        id: existe
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            echo "existe=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "existe=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Toolchain GNU
+        if: steps.existe.outputs.existe == 'false'
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+          echo "C:\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Empacotar
+        if: steps.existe.outputs.existe == 'false'
+        run: ./ferramentas/empacotar.ps1 -SemTeste
+      - name: Criar a Release
+        if: steps.existe.outputs.existe == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(sha256sum dist/EditBD.exe | cut -d' ' -f1)
+          gh release create "${{ github.ref_name }}" dist/EditBD.exe \
+            --title "EditBD ${{ github.ref_name }}" \
+            --notes "Executável único para Windows. SHA-256: \`$sha\`. Veja o CHANGELOG.md."

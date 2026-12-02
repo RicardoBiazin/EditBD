@@ -1,0 +1,12 @@
+target/
+dist/
+*.cofre
+*.cofre.bak
+.env
+.env.*
+# Oracle Instant Client baixado para os testes
+instantclient*/
+oci-cliente/
+# dados de teste do EditBD
+editbd-dados/
+*.log

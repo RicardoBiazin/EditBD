@@ -1,0 +1,60 @@
+# Servidores descartáveis para os testes de integração (crates/nucleo/tests/servidores.rs).
+#
+#   docker compose -f docker-compose.testes.yml up -d --wait
+#   (defina as variáveis EDITBD_TESTE_*_URL; veja o topo do arquivo de testes)
+#   cargo test -p editbd-nucleo --test servidores -- --ignored --test-threads=1
+#   docker compose -f docker-compose.testes.yml down -v
+#
+# Portas altas para não esbarrar em bancos instalados na máquina.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: editbd
+      POSTGRES_PASSWORD: editbd_teste
+      POSTGRES_DB: editbd
+    ports: ["55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U editbd -d editbd"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: root_teste
+      MARIADB_DATABASE: editbd
+      MARIADB_USER: editbd
+      MARIADB_PASSWORD: editbd_teste
+    ports: ["53306:3306"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: EditBD_teste1
+    ports: ["51433:1433"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/1433'"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  oracle:
+    image: gvenzl/oracle-free:slim-faststart
+    environment:
+      ORACLE_PASSWORD: editbd_teste
+      APP_USER: editbd
+      APP_USER_PASSWORD: editbd_teste
+    ports: ["51521:1521"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
