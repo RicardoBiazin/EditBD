@@ -2,6 +2,12 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). O projeto segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.1] - 2026-12-02
+
+### Corrigido
+- Colar (`Ctrl+V`) e copiar (`Ctrl+C`/`Ctrl+X`) não funcionavam: a área de transferência do sistema estava desligada no build. Vale para o editor, os campos de texto e a grade de resultados.
+- A mensagem de Instant Client ausente citava um nome de campo que não existe ("Pasta do Instant Client"); agora diz "Instant Client".
+
 ## [0.1.0] - 2026-12-02
 
 Primeira versão.

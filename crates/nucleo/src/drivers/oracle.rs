@@ -19,7 +19,7 @@ pub struct Oracle {
 
 const AJUDA_CLIENTE: &str = "Não encontrei o Oracle Instant Client (oci.dll). Baixe o pacote \"Basic Light\" \
 em oracle.com/database/technologies/instant-client, descompacte numa pasta e informe essa pasta \
-no campo \"Pasta do Instant Client\" da conexão (ou coloque-a no PATH).";
+no campo \"Instant Client\" da conexão (ou coloque-a no PATH).";
 
 fn traduz(e: oracle::Error) -> Erro {
     let m = e.to_string();
