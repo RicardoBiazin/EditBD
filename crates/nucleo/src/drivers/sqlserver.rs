@@ -57,7 +57,12 @@ fn config(cfg: &Conexao) -> Resultado<Config> {
     c.application_name("EditBD");
     c.handshake_timeout(Some(Duration::from_secs(15)));
     if cfg.auth_windows {
+        #[cfg(windows)]
         c.authentication(AuthMethod::Integrated);
+        #[cfg(not(windows))]
+        return Err(Erro::Invalido(
+            "A autenticação integrada do Windows só existe no Windows.".into(),
+        ));
     } else {
         let senha = cfg
             .senha
