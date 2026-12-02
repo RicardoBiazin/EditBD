@@ -5,6 +5,7 @@ use crate::estado::*;
 use crate::util::{duracao, hora_agora};
 use editbd_nucleo::Dialeto;
 use editbd_nucleo::divisor::{comando_em, dividir, eh_escrita, escrita_sem_where};
+use editbd_nucleo::erro::Posicao;
 use editbd_nucleo::gerador;
 use editbd_nucleo::metadados::{self, Objeto};
 use editbd_nucleo::trabalhador::{ComandoExec, Evento, Pedido};
@@ -83,6 +84,9 @@ impl EditBdApp {
             .iter()
             .map(|c| InfoCmd {
                 linha: base_linha + c.linha.saturating_sub(1),
+                coluna: editbd_nucleo::banco::posicao_do_byte(texto, base + c.ini)
+                    .coluna
+                    .unwrap_or(1),
                 texto: c.texto(trecho).trim().to_string(),
             })
             .filter(|c| !c.texto.is_empty())
@@ -142,6 +146,7 @@ impl EditBdApp {
         a.exec.andamento = Some((0, total));
         a.exec.resultados.clear();
         a.exec.log.clear();
+        a.exec.erro_marca = None;
         a.exec.painel = 0;
         a.exec.inicio = Some(Instant::now());
         self.destinos.insert(
@@ -178,6 +183,7 @@ impl EditBdApp {
             nivel: NivelLog::Info,
             texto: "Cancelando...".into(),
             linha: None,
+            coluna: None,
         });
     }
 
@@ -468,8 +474,9 @@ impl EditBdApp {
                 tag,
                 indice,
                 mensagem,
+                posicao,
                 tempo,
-            } => self.tratar_falha(con_id, tag, indice, mensagem, tempo),
+            } => self.tratar_falha(con_id, tag, indice, mensagem, posicao, tempo),
             Evento::Terminou { tag, cancelado } => {
                 if let Some(Destino::Aba { aba_id, .. }) = self.destinos.get(&tag) {
                     let id = aba_id.clone();
@@ -492,13 +499,15 @@ impl EditBdApp {
                                 format!("Fim do script ({}).", duracao(total))
                             },
                             linha: None,
+                            coluna: None,
                         });
-                        // Mostra o último resultado com linhas; senão, as mensagens.
-                        a.exec.painel = if a.exec.resultados.is_empty() {
-                            0
-                        } else {
-                            a.exec.resultados.len()
-                        };
+                        // Mostra o último resultado com linhas; com erro ou sem resultado, as mensagens.
+                        a.exec.painel =
+                            if a.exec.resultados.is_empty() || a.exec.erro_marca.is_some() {
+                                0
+                            } else {
+                                a.exec.resultados.len()
+                            };
                     }
                 }
                 self.destinos.remove(&tag);
@@ -521,6 +530,7 @@ impl EditBdApp {
                     nivel: NivelLog::Erro,
                     texto: motivo.to_string(),
                     linha: None,
+                    coluna: None,
                 });
             }
         }
@@ -573,6 +583,7 @@ impl EditBdApp {
                         nivel: NivelLog::Ok,
                         texto: format!("{} em {}", partes.join(" | "), duracao(tempo)),
                         linha,
+                        coluna: None,
                     });
                     if s.tem_colunas() {
                         let pode_mais = s.mais;
@@ -588,6 +599,7 @@ impl EditBdApp {
                             tempo,
                             pode_mais,
                             selecionada: None,
+                            rolar_sel: false,
                         });
                     }
                 }
@@ -661,6 +673,7 @@ impl EditBdApp {
         tag: u64,
         indice: usize,
         mensagem: String,
+        posicao: Option<Posicao>,
         tempo: Duration,
     ) {
         let Some(dest) = self.destinos.get(&tag) else {
@@ -674,15 +687,62 @@ impl EditBdApp {
                     return;
                 };
                 let a = &mut self.abas[i];
-                let linha = info.as_ref().map(|c| c.linha);
-                let onde = linha.map(|l| format!("Linha {l}: ")).unwrap_or_default();
+                // Linha e coluna dentro do script inteiro: o banco conta a partir do começo do comando.
+                let (linha, coluna, preciso) = match (&info, posicao) {
+                    (Some(c), Some(p)) => (
+                        Some(c.linha + p.linha.saturating_sub(1)),
+                        p.coluna.map(|x| {
+                            if p.linha <= 1 {
+                                c.coluna + x.saturating_sub(1)
+                            } else {
+                                x
+                            }
+                        }),
+                        true,
+                    ),
+                    (Some(c), None) => (Some(c.linha), None, false),
+                    (None, _) => (None, None, false),
+                };
+                let onde = match (linha, coluna, preciso) {
+                    (Some(l), Some(c), true) => format!("Linha {l}, coluna {c}: "),
+                    (Some(l), None, true) => format!("Linha {l}: "),
+                    (Some(l), _, false) => format!("Linha {l} (começo do comando): "),
+                    (None, _, _) => String::new(),
+                };
+                // Trecho da linha com o problema, para ver o erro sem sair do painel.
+                let trecho = match (&info, posicao) {
+                    (Some(c), Some(p)) => c
+                        .texto
+                        .lines()
+                        .nth(p.linha.saturating_sub(1))
+                        .map(|l| l.trim())
+                        .filter(|l| !l.is_empty())
+                        .map(|l| {
+                            let mut t: String = l.chars().take(160).collect();
+                            if l.chars().count() > 160 {
+                                t.push('…');
+                            }
+                            format!("\n    » {t}")
+                        })
+                        .unwrap_or_default(),
+                    _ => String::new(),
+                };
                 a.exec.log.push(LinhaLog {
                     hora: hora_agora(),
                     nivel: NivelLog::Erro,
-                    texto: format!("{onde}{} ({})", mensagem.trim(), duracao(tempo)),
+                    texto: format!("{onde}{} ({}){trecho}", mensagem.trim(), duracao(tempo)),
                     linha,
+                    coluna,
                 });
                 a.exec.painel = 0;
+                // O primeiro erro do script marca a linha e leva o cursor até ela.
+                if a.exec.erro_marca.is_none()
+                    && let Some(l) = linha
+                {
+                    a.exec.erro_marca = Some((l, coluna));
+                    a.mover_cursor = Some(crate::util::char_de_linha_coluna(&a.texto, l, coluna));
+                    a.rolar_ate_cursor = true;
+                }
             }
             Destino::Objetos { .. } => {
                 let tentar_antigo = self

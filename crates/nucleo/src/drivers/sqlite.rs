@@ -1,6 +1,8 @@
 //! SQLite (arquivo local), com o SQLite embutido no executável.
 
-use crate::banco::{Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, hex};
+use crate::banco::{
+    Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, erro_em, hex, posicao_do_byte,
+};
 use crate::config::Conexao;
 use crate::dialeto::Dialeto;
 use crate::divisor::primeira_palavra;
@@ -9,6 +11,19 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// Erro do SQLite com a posição do token inválido, sem repetir o SQL na mensagem.
+fn erro_sqlite(e: rusqlite::Error, sql: &str) -> Erro {
+    match e {
+        rusqlite::Error::SqlInputError { msg, offset, .. } => {
+            let pos = usize::try_from(offset)
+                .ok()
+                .map(|b| posicao_do_byte(sql, b));
+            erro_em(msg, pos)
+        }
+        outro => erro_banco(outro),
+    }
+}
 
 pub struct Sqlite {
     conn: Connection,
@@ -82,7 +97,7 @@ impl Driver for Sqlite {
         if !self.autocommit && self.conn.is_autocommit() {
             self.conn.execute_batch("BEGIN").map_err(erro_banco)?;
         }
-        let mut stmt = self.conn.prepare(sql).map_err(erro_banco)?;
+        let mut stmt = self.conn.prepare(sql).map_err(|e| erro_sqlite(e, sql))?;
         let ncol = stmt.column_count();
         if ncol == 0 {
             let n = stmt.execute([]).map_err(erro_banco)?;

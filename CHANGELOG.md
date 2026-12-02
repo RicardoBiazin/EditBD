@@ -2,6 +2,17 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). O projeto segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [0.2.0] - 2026-12-02
+
+### Adicionado
+- Setas, `Home`, `End`, `PageUp` e `PageDown` andam pelas células da grade de resultados; `F6` leva o foco do editor para a grade e `Esc` devolve. A grade rola na horizontal e na vertical para manter a célula escolhida à vista.
+- Erros mostram a **linha e a coluna** do script e o motivo, com o trecho do SQL em questão. O editor marca a linha com um ponto e uma faixa vermelha, e o cursor vai para o ponto do erro. Funciona nos cinco bancos (posição do OCI no Oracle, `ErrorPosition` no PostgreSQL, linha da mensagem no MySQL, `line()` no SQL Server e `offset` no SQLite).
+- **Formatar SQL** (`Ctrl+Shift+F` ou menu Editar): formata a seleção ou, sem seleção, o script inteiro. Só muda espaços, quebras de linha e a caixa das palavras-chave, e confere os tokens antes de aplicar; se não souber formatar com segurança, deixa o texto como está. O cursor acompanha o texto.
+- Cores de sintaxe por tipo: comandos, cláusulas, operadores lógicos, constantes, tipos de dado, funções, números, textos, comentários, parâmetros e identificadores entre aspas têm cores próprias, nos temas escuro e claro.
+
+### Alterado
+- O autocompletar mostra de onde vem cada sugestão (`alias · tabela` para colunas). Com duas tabelas no comando, `id` aparece uma vez para cada uma.
+
 ## [0.1.1] - 2026-12-02
 
 ### Corrigido

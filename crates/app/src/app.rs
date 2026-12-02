@@ -105,6 +105,8 @@ pub struct EditBdApp {
     pub copiar_pendente: Option<String>,
     /// Conexões expandidas na árvore do painel lateral.
     pub arvore_abertas: std::collections::HashSet<String>,
+    /// F6: leva o foco do teclado para a grade de resultados.
+    pub foco_grade: bool,
 }
 
 impl EditBdApp {
@@ -176,6 +178,7 @@ impl EditBdApp {
             contador_abas: contador,
             copiar_pendente: None,
             arvore_abertas: Default::default(),
+            foco_grade: false,
         };
         app.atualizar_tema(&cc.egui_ctx);
         app

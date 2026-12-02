@@ -130,6 +130,21 @@ fn bateria(a: &Alvo) {
     // Versão do servidor aparece.
     assert!(!d.versao_servidor().trim().is_empty());
 
+    // Erro de sintaxe na segunda linha: o erro traz a linha dentro do comando.
+    let sintaxe = d
+        .executar(
+            "select 1 as a,
+       from dual_nao_existe",
+            10,
+        )
+        .expect_err("sintaxe inválida deveria falhar");
+    assert_eq!(
+        sintaxe.posicao().map(|p| p.linha),
+        Some(2),
+        "{}: o erro não trouxe a linha: {sintaxe}",
+        a.nome
+    );
+
     // Criar e inserir (aspas, ponto e vírgula e acento dentro do texto).
     exec(&mut *d, &a.criar.replace("{t}", &t));
     let data = |s: &str| match a.dialeto {

@@ -26,8 +26,10 @@ pub struct LinhaLog {
     pub hora: String,
     pub nivel: NivelLog,
     pub texto: String,
-    /// Linha do script onde o comando começa.
+    /// Linha do script onde o comando começa (ou onde o banco apontou o erro).
     pub linha: Option<usize>,
+    /// Coluna do erro, quando o banco a informou.
+    pub coluna: Option<usize>,
 }
 
 pub struct ResultadoSql {
@@ -39,6 +41,8 @@ pub struct ResultadoSql {
     pub pode_mais: bool,
     /// Célula selecionada `(linha, coluna)`.
     pub selecionada: Option<(usize, usize)>,
+    /// A seleção mudou pelo teclado: rolar a grade até ela.
+    pub rolar_sel: bool,
 }
 
 #[derive(Default)]
@@ -52,6 +56,8 @@ pub struct ExecAba {
     /// 0 = mensagens; n = resultado n-1.
     pub painel: usize,
     pub inicio: Option<Instant>,
+    /// Onde o último erro apontou no script: `(linha, coluna)`, a partir de 1.
+    pub erro_marca: Option<(usize, Option<usize>)>,
 }
 
 pub struct Busca {
@@ -261,6 +267,8 @@ pub enum Destino {
 #[derive(Clone, Debug)]
 pub struct InfoCmd {
     pub linha: usize,
+    /// Coluna (a partir de 1) onde o comando começa na sua linha.
+    pub coluna: usize,
     pub texto: String,
 }
 

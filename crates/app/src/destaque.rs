@@ -3,7 +3,7 @@
 use crate::tema::Paleta;
 use crate::util::hash_de;
 use editbd_nucleo::Dialeto;
-use editbd_nucleo::lexico::{Tipo, tokenizar};
+use editbd_nucleo::sintaxe::{Classe, classificar};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{Color32, FontId};
 
@@ -68,14 +68,23 @@ fn construir(
         job.append(texto, 0.0, fmt(padrao));
         return job;
     }
-    for t in tokenizar(texto, d) {
-        let cor = match t.tipo {
-            Tipo::Palavra => p.palavra,
-            Tipo::Texto => p.texto,
-            Tipo::Numero => p.numero,
-            Tipo::Comentario => p.comentario,
-            Tipo::Operador | Tipo::Pontuacao => p.operador,
-            Tipo::Identificador | Tipo::Espaco => p.ident,
+    for (t, classe) in classificar(texto, d) {
+        let cor = match classe {
+            Classe::Comando => p.comando,
+            Classe::Clausula => p.clausula,
+            Classe::Logico => p.logico,
+            Classe::Constante => p.constante,
+            Classe::Tipo => p.tipo,
+            Classe::Funcao => p.funcao,
+            Classe::Tabela => p.tabela,
+            Classe::Coluna => p.coluna,
+            Classe::Qualificador => p.qualificador,
+            Classe::Parametro => p.parametro,
+            Classe::Texto => p.texto,
+            Classe::Numero => p.numero,
+            Classe::Comentario => p.comentario,
+            Classe::Operador | Classe::Pontuacao => p.operador,
+            Classe::Espaco => padrao,
         };
         job.append(t.texto(texto), 0.0, fmt(cor));
     }

@@ -144,6 +144,8 @@ impl EditBdApp {
                             ("Ctrl+Tab", "Próxima aba (Ctrl+Shift+Tab anterior)"),
                             ("Ctrl+B", "Mostrar ou ocultar o painel lateral"),
                             ("Ctrl+Shift+C", "Gerenciar conexões"),
+                            ("Ctrl+Shift+F", "Formatar SQL (seleção ou script)"),
+                            ("F6", "Ir para os resultados (setas andam, Esc volta)"),
                             ("Ctrl+,", "Preferências"),
                             ("F1", "Esta lista"),
                         ] {

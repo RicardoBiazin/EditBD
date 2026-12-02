@@ -131,6 +131,34 @@ impl EditBdApp {
         a.marcar_editado();
     }
 
+    /// Ctrl+Shift+F: formata a seleção ou, sem seleção, o script inteiro.
+    pub fn formatar_sql(&mut self) {
+        let i = self.ativa;
+        let d = self.dialeto_da_aba(i);
+        let a = &mut self.abas[i];
+        let (ini, fim, sel) = match a.selecao {
+            Some((x, y)) if x != y => (
+                byte_do_char(&a.texto, x),
+                byte_do_char(&a.texto, y),
+                Some(x),
+            ),
+            _ => (0, a.texto.len(), None),
+        };
+        let trecho = a.texto[ini..fim].to_string();
+        let novo = editbd_nucleo::formatador::formatar_script(&trecho, d);
+        if novo == trecho {
+            self.avisar("Nada a formatar: o SQL já está no formato, ou é um bloco que o formatador não mexe.");
+            return;
+        }
+        a.texto.replace_range(ini..fim, &novo);
+        a.marcar_editado();
+        match sel {
+            Some(x) => a.mover_selecao = Some((x, x + novo.chars().count())),
+            None => a.mover_cursor = Some(crate::util::mapear_cursor(&trecho, &novo, a.cursor)),
+        }
+        self.avisar("SQL formatado.");
+    }
+
     /// Ctrl+Espaço.
     pub fn autocompletar_agora(&mut self) {
         let i = self.ativa;
@@ -338,6 +366,7 @@ impl EditBdApp {
         let mut clicou_sugestao: Option<usize> = None;
         let mut sug_pos: Option<egui::Pos2> = None;
         let cache = &mut a.cache;
+        let marca_erro = a.exec.erro_marca;
 
         egui::ScrollArea::both()
             .id_salt(("rolagem_editor", a.id.clone()))
@@ -363,15 +392,21 @@ impl EditBdApp {
                         .min(linhas);
                         let p = ui.painter();
                         for n in primeira..ultima {
+                            let com_erro = marca_erro.is_some_and(|(l, _)| l == n + 1);
+                            let y = rect.top() + n as f32 * altura_linha;
+                            if com_erro {
+                                p.circle_filled(
+                                    egui::pos2(rect.left() + 5.0, y + altura_linha / 2.0),
+                                    3.0,
+                                    pal.erro,
+                                );
+                            }
                             p.text(
-                                egui::pos2(
-                                    rect.right() - 8.0,
-                                    rect.top() + n as f32 * altura_linha,
-                                ),
+                                egui::pos2(rect.right() - 8.0, y),
                                 egui::Align2::RIGHT_TOP,
                                 (n + 1).to_string(),
                                 fonte.clone(),
-                                pal.numero_linha,
+                                if com_erro { pal.erro } else { pal.numero_linha },
                             );
                         }
                     }
@@ -397,6 +432,20 @@ impl EditBdApp {
                         .show(ui);
                     if pedir_foco {
                         out.response.request_focus();
+                    }
+                    // Faixa vermelha na linha do erro.
+                    if let Some((l, _)) = marca_erro {
+                        let idx = crate::util::char_de_linha_coluna(a.texto.as_str(), l, None);
+                        let r = out
+                            .galley
+                            .pos_from_cursor(CCursor::new(idx))
+                            .translate(out.galley_pos.to_vec2());
+                        let faixa = egui::Rect::from_min_max(
+                            egui::pos2(out.response.rect.left(), r.top()),
+                            egui::pos2(out.response.rect.right(), r.bottom()),
+                        );
+                        ui.painter()
+                            .rect_filled(faixa, 0.0, pal.erro.gamma_multiply(0.16));
                     }
                     if out.response.changed() {
                         texto_mudou = true;
@@ -427,6 +476,7 @@ impl EditBdApp {
         a.selecao = nova_selecao;
         if texto_mudou {
             a.marcar_editado();
+            a.exec.erro_marca = None;
         } else if novo_cursor != cursor_antes && !moveu {
             a.sugestoes = None;
         }
@@ -444,30 +494,74 @@ impl EditBdApp {
             }
         }
 
-        // Lista de sugestões.
+        // Lista de sugestões: o texto à esquerda e, em cinza, de onde ele vem.
         let a = &self.abas[i];
         if let (Some(s), Some(pos)) = (&a.sugestoes, sug_pos) {
+            let chave = (s.escolhido, s.itens.len(), s.inicio_byte);
+            let id_chave = Id::unique("sugestao_vista");
+            let mudou = ctx.data(|d| d.get_temp::<(usize, usize, usize)>(id_chave)) != Some(chave);
+            if mudou {
+                ctx.data_mut(|d| d.insert_temp(id_chave, chave));
+            }
+            let mono = TextStyle::Monospace.resolve(&ctx.global_style());
+            let pequena = egui::FontId::new(mono.size - 1.0, egui::FontFamily::Proportional);
+            let largura = s
+                .itens
+                .iter()
+                .map(|it| it.texto.chars().count())
+                .max()
+                .unwrap_or(0)
+                .min(40)
+                + 3;
             egui::Area::new(Id::unique("lista_sugestoes"))
                 .order(Order::Foreground)
                 .fixed_pos(pos + egui::vec2(0.0, 2.0))
                 .show(&ctx, |ui| {
                     Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.set_min_width(200.0);
-                        for (k, it) in s.itens.iter().enumerate() {
-                            let marca = match it.tipo {
-                                TipoItem::Coluna => "col ",
-                                TipoItem::Tabela => "tab ",
-                                TipoItem::Schema => "sch ",
-                                TipoItem::Palavra => "    ",
-                            };
-                            let r = ui.selectable_label(
-                                k == s.escolhido,
-                                egui::RichText::new(format!("{marca}{}", it.texto)).monospace(),
-                            );
-                            if r.clicked() {
-                                clicou_sugestao = Some(k);
-                            }
-                        }
+                        ui.set_min_width(240.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(300.0)
+                            .auto_shrink([true, true])
+                            .show(ui, |ui| {
+                                for (k, it) in s.itens.iter().enumerate() {
+                                    let marca = match it.tipo {
+                                        TipoItem::Coluna => "col ",
+                                        TipoItem::Tabela => "tab ",
+                                        TipoItem::Schema => "sch ",
+                                        TipoItem::Palavra => "    ",
+                                    };
+                                    let mut job = egui::text::LayoutJob::default();
+                                    job.append(
+                                        &format!("{marca}{}", it.texto),
+                                        0.0,
+                                        egui::text::TextFormat {
+                                            font_id: mono.clone(),
+                                            color: ui.visuals().text_color(),
+                                            ..Default::default()
+                                        },
+                                    );
+                                    if !it.detalhe.is_empty() {
+                                        let folga =
+                                            largura.saturating_sub(it.texto.chars().count());
+                                        job.append(
+                                            &format!("{}{}", " ".repeat(folga), it.detalhe),
+                                            0.0,
+                                            egui::text::TextFormat {
+                                                font_id: pequena.clone(),
+                                                color: ui.visuals().weak_text_color(),
+                                                ..Default::default()
+                                            },
+                                        );
+                                    }
+                                    let r = ui.selectable_label(k == s.escolhido, job);
+                                    if k == s.escolhido && mudou {
+                                        r.scroll_to_me(None);
+                                    }
+                                    if r.clicked() {
+                                        clicou_sugestao = Some(k);
+                                    }
+                                }
+                            });
                     });
                 });
         }

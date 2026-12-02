@@ -38,6 +38,44 @@ pub fn char_do_byte(s: &str, b: usize) -> usize {
     s[..b.min(s.len())].chars().count()
 }
 
+/// Índice em caracteres da posição `linha`/`coluna` (a partir de 1). Sem coluna, o começo
+/// da linha. Linha ou coluna além do fim ficam no fim da linha ou do texto.
+pub fn char_de_linha_coluna(s: &str, linha: usize, coluna: Option<usize>) -> usize {
+    let mut chars_antes = 0usize;
+    for (atual, l) in (1usize..).zip(s.split('\n')) {
+        let n = l.chars().count();
+        if atual == linha.max(1) {
+            let col = coluna.unwrap_or(1).max(1) - 1;
+            return chars_antes + col.min(n);
+        }
+        chars_antes += n + 1;
+    }
+    s.chars().count()
+}
+
+/// Leva o cursor de `antigo` para o texto `novo` quando só mudaram espaços (e a caixa de
+/// letras): conta os caracteres que não são espaço até o cursor.
+pub fn mapear_cursor(antigo: &str, novo: &str, cursor: usize) -> usize {
+    let alvo = antigo
+        .chars()
+        .take(cursor)
+        .filter(|c| !c.is_whitespace())
+        .count();
+    if alvo == 0 {
+        return 0;
+    }
+    let mut vistos = 0usize;
+    for (i, c) in novo.chars().enumerate() {
+        if !c.is_whitespace() {
+            vistos += 1;
+            if vistos == alvo {
+                return i + 1;
+            }
+        }
+    }
+    novo.chars().count()
+}
+
 /// Nome curto de arquivo para título de aba.
 pub fn nome_arquivo(p: &std::path::Path) -> String {
     p.file_name()
@@ -65,5 +103,27 @@ mod testes {
         assert_eq!(byte_do_char(s, 3), 7);
         assert_eq!(byte_do_char(s, 99), s.len());
         assert_eq!(char_do_byte(s, 7), 3);
+    }
+
+    #[test]
+    fn linha_e_coluna_viram_indice() {
+        let s = "ab\ncde\n\nfg";
+        assert_eq!(char_de_linha_coluna(s, 1, None), 0);
+        assert_eq!(char_de_linha_coluna(s, 2, Some(2)), 4);
+        assert_eq!(char_de_linha_coluna(s, 2, Some(99)), 6);
+        assert_eq!(char_de_linha_coluna(s, 3, None), 7);
+        assert_eq!(char_de_linha_coluna(s, 4, Some(2)), 9);
+        assert_eq!(char_de_linha_coluna(s, 99, None), s.chars().count());
+    }
+
+    #[test]
+    fn cursor_acompanha_a_formatacao() {
+        let a = "select  a,b\nfrom t";
+        let b = "SELECT\n    a,\n    b\nFROM\n    t";
+        // Logo depois do "b".
+        let c = mapear_cursor(a, b, 11);
+        assert_eq!(&b[..c], "SELECT\n    a,\n    b");
+        assert_eq!(mapear_cursor(a, b, 0), 0);
+        assert_eq!(mapear_cursor(a, b, 999), b.chars().count());
     }
 }

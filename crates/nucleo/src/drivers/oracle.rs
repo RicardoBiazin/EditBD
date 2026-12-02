@@ -3,10 +3,12 @@
 //! O driver é carregado em tempo de execução: o EditBD abre normalmente sem
 //! o Instant Client e só reclama (com instruções) quando se tenta conectar.
 
-use crate::banco::{Cancelar, Celula, Coluna, Driver, Saida, TipoCol, hex};
+use crate::banco::{
+    Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_em, hex, numero_apos, posicao_do_byte,
+};
 use crate::config::Conexao;
 use crate::dialeto::Dialeto;
-use crate::erro::{Erro, Resultado};
+use crate::erro::{Erro, Posicao, Resultado};
 use oracle::sql_type::OracleType;
 use oracle::{Connection, Connector, InitParams, StatementType};
 use std::sync::Arc;
@@ -28,6 +30,25 @@ fn traduz(e: oracle::Error) -> Erro {
     } else {
         Erro::Banco(m)
     }
+}
+
+/// Como `traduz`, mas aponta onde o erro está dentro do comando: o deslocamento de
+/// análise do OCI (erros de sintaxe) ou o "at line N" do bloco anônimo (ORA-06512).
+fn traduz_em(e: oracle::Error, sql: &str) -> Erro {
+    let offset = e.db_error().map(|d| d.offset()).unwrap_or(0) as usize;
+    let erro = traduz(e);
+    let Erro::Banco(m) = erro else {
+        return erro;
+    };
+    let pos = if offset > 0 {
+        Some(posicao_do_byte(sql, offset))
+    } else {
+        numero_apos(&m, "ORA-06512: at line ").map(|linha| Posicao {
+            linha,
+            coluna: None,
+        })
+    };
+    erro_em(m, pos)
 }
 
 fn string_conexao(cfg: &Conexao) -> String {
@@ -131,9 +152,13 @@ impl Driver for Oracle {
                 "Conexão somente leitura: este comando altera dados ou estrutura.".into(),
             ));
         }
-        let mut stmt = self.conn.statement(sql).build().map_err(traduz)?;
+        let mut stmt = self
+            .conn
+            .statement(sql)
+            .build()
+            .map_err(|e| traduz_em(e, sql))?;
         let r = if stmt.is_query() {
-            let rs = stmt.query(&[]).map_err(traduz)?;
+            let rs = stmt.query(&[]).map_err(|e| traduz_em(e, sql))?;
             let info: Vec<_> = rs.column_info().to_vec();
             let binarias: Vec<bool> = info
                 .iter()
@@ -150,7 +175,7 @@ impl Driver for Oracle {
             let mut linhas: Vec<Vec<Celula>> = Vec::new();
             let mut mais = false;
             for r in rs {
-                let r = r.map_err(traduz)?;
+                let r = r.map_err(|e| traduz_em(e, sql))?;
                 if linhas.len() >= limite {
                     mais = true;
                     break;
@@ -159,10 +184,11 @@ impl Driver for Oracle {
                 for (i, bin) in binarias.iter().enumerate() {
                     let c: Celula = if *bin {
                         r.get::<_, Option<Vec<u8>>>(i)
-                            .map_err(traduz)?
+                            .map_err(|e| traduz_em(e, sql))?
                             .map(|b| hex(&b))
                     } else {
-                        r.get::<_, Option<String>>(i).map_err(traduz)?
+                        r.get::<_, Option<String>>(i)
+                            .map_err(|e| traduz_em(e, sql))?
                     };
                     l.push(c);
                 }
@@ -175,14 +201,14 @@ impl Driver for Oracle {
                 ..Default::default()
             }
         } else {
-            stmt.execute(&[]).map_err(traduz)?;
+            stmt.execute(&[]).map_err(|e| traduz_em(e, sql))?;
             let tipo = stmt.statement_type();
             match tipo {
                 StatementType::Insert
                 | StatementType::Update
                 | StatementType::Delete
                 | StatementType::Merge => Saida {
-                    afetadas: Some(stmt.row_count().map_err(traduz)?),
+                    afetadas: Some(stmt.row_count().map_err(|e| traduz_em(e, sql))?),
                     ..Default::default()
                 },
                 StatementType::Begin | StatementType::Declare | StatementType::Call => {

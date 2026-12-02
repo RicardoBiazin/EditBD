@@ -244,8 +244,19 @@ impl EditBdApp {
             let i = self.ativa;
             self.fechar_aba(i);
         }
-        if k(Modifiers::CTRL, Key::F) {
+        if k(cs, Key::F) {
+            self.formatar_sql();
+        } else if k(Modifiers::CTRL, Key::F) {
             self.abrir_busca();
+        }
+        if k(Modifiers::NONE, Key::F6) {
+            let a = self.aba_mut();
+            if !a.exec.resultados.is_empty() {
+                if a.exec.painel == 0 {
+                    a.exec.painel = 1;
+                }
+                self.foco_grade = true;
+            }
         }
         if k(Modifiers::SHIFT, Key::F3) {
             self.buscar_proximo(false);
@@ -277,7 +288,8 @@ impl EditBdApp {
             let n = self.abas.len();
             self.trocar_aba((self.ativa + 1) % n);
         }
-        if k(Modifiers::NONE, Key::Escape) && self.aba().busca.is_some() {
+        // Primeiro a pergunta: `k` consome a tecla, e o Esc também serve à grade de resultados.
+        if self.aba().busca.is_some() && k(Modifiers::NONE, Key::Escape) {
             self.aba_mut().busca = None;
         }
     }

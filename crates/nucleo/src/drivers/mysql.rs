@@ -4,11 +4,13 @@
 //! comando é interrompido com `KILL QUERY` (numa conexão auxiliar) para não
 //! puxar o resto da tabela pela rede.
 
-use crate::banco::{Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, hex};
+use crate::banco::{
+    Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, erro_em, hex, numero_apos,
+};
 use crate::config::{Conexao, Tls};
 use crate::dialeto::Dialeto;
 use crate::divisor::primeira_palavra;
-use crate::erro::{Erro, Resultado};
+use crate::erro::{Erro, Posicao, Resultado};
 use mysql::consts::{ColumnFlags, ColumnType};
 use mysql::prelude::Queryable;
 use mysql::{Conn, Opts, OptsBuilder, SslOpts, Value};
@@ -51,6 +53,16 @@ fn opcoes(cfg: &Conexao, tls: Tls) -> OptsBuilder {
         }
     };
     b.ssl_opts(ssl)
+}
+
+/// O MySQL diz a linha no texto do erro ("... near 'x' at line 3").
+fn erro_mysql(e: mysql::Error) -> Erro {
+    let m = e.to_string();
+    let pos = numero_apos(&m, " at line ").map(|linha| Posicao {
+        linha,
+        coluna: None,
+    });
+    erro_em(m, pos)
 }
 
 pub fn conectar(cfg: &Conexao) -> Resultado<Box<dyn Driver>> {
@@ -178,7 +190,7 @@ impl Driver for MySql {
     fn executar(&mut self, sql: &str, limite: usize) -> Resultado<Vec<Saida>> {
         let primeira = primeira_palavra(sql, Dialeto::MySql);
         let cancelar = self.cancelar.clone();
-        let mut qr = self.conn.query_iter(sql).map_err(erro_banco)?;
+        let mut qr = self.conn.query_iter(sql).map_err(erro_mysql)?;
         let mut saidas: Vec<Saida> = Vec::new();
         let mut abortado = false;
         while let Some(rs) = qr.iter() {
@@ -239,7 +251,7 @@ impl Driver for MySql {
                     }
                     // Depois do KILL QUERY o servidor responde com erro: é esperado.
                     Err(_) if abortado => break,
-                    Err(e) => return Err(erro_banco(e)),
+                    Err(e) => return Err(erro_mysql(e)),
                 }
             }
             saidas.push(s);

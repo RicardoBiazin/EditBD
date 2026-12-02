@@ -3,6 +3,7 @@
 
 use crate::banco::{self, Cancelar, Driver, Saida};
 use crate::config::Conexao;
+use crate::erro::Posicao;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,6 +51,8 @@ pub enum Evento {
         tag: u64,
         indice: usize,
         mensagem: String,
+        /// Onde o banco apontou o erro dentro do comando, quando informou.
+        posicao: Option<Posicao>,
         tempo: Duration,
     },
     Terminou {
@@ -242,6 +245,7 @@ fn laco(
                                 tag,
                                 indice,
                                 mensagem: msg,
+                                posicao: if cancel { None } else { e.posicao() },
                                 tempo,
                             });
                             if cancel {
@@ -257,6 +261,7 @@ fn laco(
                                 tag,
                                 indice,
                                 mensagem: texto_do_panico(p),
+                                posicao: None,
                                 tempo,
                             });
                             if parar_no_erro {

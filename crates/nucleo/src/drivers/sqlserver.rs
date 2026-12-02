@@ -5,11 +5,11 @@
 //! derruba a conexão (o protocolo do `tiberius` não tem atenção) e ela é
 //! reaberta sozinha no próximo comando.
 
-use crate::banco::{Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, hex};
+use crate::banco::{Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, erro_em, hex};
 use crate::config::{Conexao, Tls};
 use crate::dialeto::Dialeto;
 use crate::divisor::primeira_palavra;
-use crate::erro::{Erro, Resultado};
+use crate::erro::{Erro, Posicao, Resultado};
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use futures_util::TryStreamExt;
 use std::sync::{Arc, Mutex};
@@ -104,6 +104,18 @@ async fn abrir(cfg: &Conexao) -> Resultado<Cli> {
         .map_err(erro_banco)
 }
 
+/// O SQL Server devolve a linha do erro dentro do lote.
+fn erro_mssql(e: tiberius::error::Error) -> Erro {
+    let pos = match &e {
+        tiberius::error::Error::Server(t) if t.line() > 0 => Some(Posicao {
+            linha: t.line() as usize,
+            coluna: None,
+        }),
+        _ => None,
+    };
+    erro_em(e.to_string(), pos)
+}
+
 pub fn conectar(cfg: &Conexao) -> Resultado<Box<dyn Driver>> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -180,11 +192,11 @@ async fn ler(
     limite: usize,
     abortar_no_limite: bool,
 ) -> Resultado<(Vec<Saida>, bool)> {
-    let mut stream = cli.simple_query(sql).await.map_err(erro_banco)?;
+    let mut stream = cli.simple_query(sql).await.map_err(erro_mssql)?;
     let mut saidas: Vec<Saida> = Vec::new();
     let mut atual: Option<Saida> = None;
     let mut pendente = false;
-    while let Some(item) = stream.try_next().await.map_err(erro_banco)? {
+    while let Some(item) = stream.try_next().await.map_err(erro_mssql)? {
         match item {
             QueryItem::Metadata(m) => {
                 if let Some(s) = atual.take() {

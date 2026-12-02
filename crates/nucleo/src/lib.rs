@@ -16,9 +16,11 @@ pub mod dpapi;
 pub mod drivers;
 pub mod erro;
 pub mod exportar;
+pub mod formatador;
 pub mod gerador;
 pub mod lexico;
 pub mod metadados;
+pub mod sintaxe;
 pub mod tls;
 pub mod trabalhador;
 

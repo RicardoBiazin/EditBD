@@ -84,6 +84,15 @@ impl EditBdApp {
                     ui.close();
                     self.autocompletar_agora();
                 }
+                ui.separator();
+                if ui
+                    .add(egui::Button::new("Formatar SQL").shortcut_text("Ctrl+Shift+F"))
+                    .on_hover_text("Formata a seleção ou, sem seleção, o script inteiro")
+                    .clicked()
+                {
+                    ui.close();
+                    self.formatar_sql();
+                }
             });
             ui.menu_button("Executar", |ui| {
                 if ui

@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "editbd"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "editbd-nucleo",
@@ -848,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "editbd-nucleo"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",

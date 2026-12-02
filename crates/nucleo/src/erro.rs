@@ -2,6 +2,13 @@
 
 use std::fmt;
 
+/// Onde, dentro do comando, o banco apontou o erro (linha e coluna a partir de 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Posicao {
+    pub linha: usize,
+    pub coluna: Option<usize>,
+}
+
 /// Erros do núcleo. As mensagens são para o usuário final, em português.
 #[derive(Debug)]
 pub enum Erro {
@@ -15,6 +22,8 @@ pub enum Erro {
     PrecisaSenha,
     /// Erro devolvido pelo banco ou pelo driver.
     Banco(String),
+    /// Erro do banco que aponta a posição dentro do comando.
+    BancoEm(String, Posicao),
     /// Recurso indisponível nesta máquina (ex.: Instant Client do Oracle).
     Indisponivel(String),
     /// Entrada inválida.
@@ -32,9 +41,19 @@ impl fmt::Display for Erro {
                 write!(f, "Senha incorreta ou arquivo do cofre adulterado.")
             }
             Erro::PrecisaSenha => write!(f, "O cofre está protegido por senha-mestra."),
-            Erro::Banco(m) => write!(f, "{m}"),
+            Erro::Banco(m) | Erro::BancoEm(m, _) => write!(f, "{m}"),
             Erro::Indisponivel(m) => write!(f, "{m}"),
             Erro::Invalido(m) => write!(f, "{m}"),
+        }
+    }
+}
+
+impl Erro {
+    /// Posição do erro dentro do comando, quando o banco a informou.
+    pub fn posicao(&self) -> Option<Posicao> {
+        match self {
+            Erro::BancoEm(_, p) => Some(*p),
+            _ => None,
         }
     }
 }

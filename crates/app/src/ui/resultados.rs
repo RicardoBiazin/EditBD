@@ -20,6 +20,12 @@ fn tabela_do_sql(sql: &str) -> Option<String> {
     None
 }
 
+/// Largura reservada por coluna para a rolagem horizontal (um pouco acima da inicial).
+const LARGURA_COLUNA: f32 = 150.0;
+
+/// Quantas linhas PageUp/PageDown andam na grade.
+const PAGINA: usize = 15;
+
 enum AcaoRes {
     CopiarTudo,
     ExportarCsv,
@@ -61,7 +67,7 @@ impl EditBdApp {
     fn mensagens(&mut self, ui: &mut egui::Ui) {
         let i = self.ativa;
         let pal = self.paleta;
-        let mut ir_para: Option<usize> = None;
+        let mut ir_para: Option<(usize, Option<usize>)> = None;
         if self.abas[i].exec.log.is_empty() {
             ui.weak(
                 "Execute um comando com Ctrl+Enter (comando sob o cursor) ou F5 (script inteiro).",
@@ -89,31 +95,19 @@ impl EditBdApp {
                             .interact(Sense::click())
                             .clicked()
                     {
-                        ir_para = Some(linha);
+                        ir_para = Some((linha, l.coluna));
                     }
                 }
             });
-        if let Some(linha) = ir_para {
-            self.ir_para_linha(linha);
+        if let Some((linha, coluna)) = ir_para {
+            self.ir_para(linha, coluna);
         }
     }
 
-    pub fn ir_para_linha(&mut self, linha: usize) {
+    /// Leva o cursor do editor até a linha (e a coluna, se houver).
+    pub fn ir_para(&mut self, linha: usize, coluna: Option<usize>) {
         let a = self.aba_mut();
-        let mut pos = 0usize;
-        let mut atual = 1usize;
-        for (b, ch) in a.texto.char_indices() {
-            if atual == linha {
-                pos = b;
-                break;
-            }
-            if ch == '\n' {
-                atual += 1;
-            }
-            pos = a.texto.len();
-        }
-        let c = crate::util::char_do_byte(&a.texto, pos);
-        a.mover_cursor = Some(c);
+        a.mover_cursor = Some(crate::util::char_de_linha_coluna(&a.texto, linha, coluna));
         a.rolar_ate_cursor = true;
     }
 
@@ -124,6 +118,9 @@ impl EditBdApp {
         let altura_linha = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
         let mut acao: Option<AcaoRes> = None;
         let mut copiar: Option<String> = None;
+        let id_grade = egui::Id::unique(("foco_grade", self.abas[i].id.clone(), k));
+        let pedir_foco_externo = std::mem::take(&mut self.foco_grade);
+        let mut voltar_ao_editor = false;
         let Some(r) = self.abas[i].exec.resultados.get_mut(k) else {
             return;
         };
@@ -155,8 +152,80 @@ impl EditBdApp {
             });
         });
 
+        let ncols = r.saida.colunas.len();
+        let nlin = r.saida.linhas.len();
+        let mut pedir_foco = pedir_foco_externo;
+        if pedir_foco_externo && nlin > 0 && r.selecionada.is_none() {
+            r.selecionada = Some((0, 0));
+            r.rolar_sel = true;
+        }
+
+        // Setas, PageUp/PageDown, Home/End: andam pela grade quando ela tem o foco.
+        if ui.memory(|m| m.has_focus(id_grade)) && ncols > 0 && nlin > 0 {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    id_grade,
+                    egui::EventFilter {
+                        tab: false,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        // O Esc é nosso: devolve o foco ao editor.
+                        escape: true,
+                    },
+                )
+            });
+            let (mut l, mut c) = r.selecionada.unwrap_or((0, 0));
+            let (l0, c0) = (l, c);
+            ui.input_mut(|inp| {
+                use egui::{Key, Modifiers as M};
+                if inp.consume_key(M::CTRL, Key::Home) {
+                    (l, c) = (0, 0);
+                }
+                if inp.consume_key(M::CTRL, Key::End) {
+                    (l, c) = (nlin - 1, ncols - 1);
+                }
+                if inp.consume_key(M::NONE, Key::ArrowDown) {
+                    l = (l + 1).min(nlin - 1);
+                }
+                if inp.consume_key(M::NONE, Key::ArrowUp) {
+                    l = l.saturating_sub(1);
+                }
+                if inp.consume_key(M::NONE, Key::ArrowRight) {
+                    c = (c + 1).min(ncols - 1);
+                }
+                if inp.consume_key(M::NONE, Key::ArrowLeft) {
+                    c = c.saturating_sub(1);
+                }
+                if inp.consume_key(M::NONE, Key::PageDown) {
+                    l = (l + PAGINA).min(nlin - 1);
+                }
+                if inp.consume_key(M::NONE, Key::PageUp) {
+                    l = l.saturating_sub(PAGINA);
+                }
+                if inp.consume_key(M::NONE, Key::Home) {
+                    c = 0;
+                }
+                if inp.consume_key(M::NONE, Key::End) {
+                    c = ncols - 1;
+                }
+                if inp.consume_key(M::NONE, Key::Escape) {
+                    voltar_ao_editor = true;
+                }
+            });
+            if (l, c) != (l0, c0) || r.selecionada.is_none() {
+                r.selecionada = Some((l, c));
+                r.rolar_sel = true;
+            }
+            if voltar_ao_editor {
+                ui.memory_mut(|m| m.surrender_focus(id_grade));
+            }
+        }
+
         // Ctrl+C copia a célula selecionada quando o foco não está num campo de texto.
-        if ui.ctx().memory(|m| m.focused().is_none())
+        let foco_livre = ui
+            .ctx()
+            .memory(|m| m.focused().is_none() || m.has_focus(id_grade));
+        if foco_livre
             && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)))
             && let Some((l, c)) = r.selecionada
         {
@@ -168,116 +237,164 @@ impl EditBdApp {
                 .map(|v| v.clone().unwrap_or_default());
         }
 
-        let ncols = r.saida.colunas.len();
         if ncols > 0 {
-            let mut tb = TableBuilder::new(ui)
-                .id_salt(("grade", k))
-                .striped(true)
-                .resizable(true)
-                .vscroll(true)
-                .sense(Sense::click())
-                .auto_shrink([false, false])
-                .column(Column::initial(48.0).at_least(36.0).clip(true));
-            for _ in 0..ncols {
-                tb = tb.column(Column::initial(140.0).at_least(40.0).clip(true));
-            }
+            let area = ui.available_rect_before_wrap();
             let sel = r.selecionada;
+            let rolar = r.rolar_sel;
+            let mut rolou = false;
+            let mut rect_sel: Option<egui::Rect> = None;
             let mut nova_sel = None;
             let mut ctx_copiar: Option<String> = None;
-            tb.header(altura_linha, |mut h| {
-                h.col(|ui| {
-                    ui.weak("#");
-                });
-                for c in &r.saida.colunas {
-                    h.col(|ui| {
-                        ui.strong(&c.nome).on_hover_text(if c.tipo_nome.is_empty() {
-                            format!("{:?}", c.tipo)
-                        } else {
-                            c.tipo_nome.clone()
+            egui::ScrollArea::horizontal()
+                .id_salt(("rolagem_grade", k))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    // Sem largura mínima a tabela se espremeria na janela e as colunas
+                    // da direita ficariam fora do alcance.
+                    let largura = (LARGURA_COLUNA * ncols as f32 + 72.0).max(ui.available_width());
+                    ui.set_width(largura);
+                    let mut tb = TableBuilder::new(ui)
+                        .id_salt(("grade", k))
+                        .striped(true)
+                        .resizable(true)
+                        .vscroll(true)
+                        .sense(Sense::click())
+                        .auto_shrink([false, false])
+                        .column(Column::initial(48.0).at_least(36.0).clip(true));
+                    for _ in 0..ncols {
+                        tb = tb.column(Column::initial(140.0).at_least(40.0).clip(true));
+                    }
+                    if rolar && let Some((l, _)) = sel {
+                        tb = tb.scroll_to_row(l, None);
+                    }
+                    tb.header(altura_linha, |mut h| {
+                        h.col(|ui| {
+                            ui.weak("#");
                         });
-                    });
-                }
-            })
-            .body(|body| {
-                body.rows(altura_linha, r.saida.linhas.len(), |mut row| {
-                    let li = row.index();
-                    row.col(|ui| {
-                        ui.weak((li + 1).to_string());
-                    });
-                    for ci in 0..ncols {
-                        let celula = &r.saida.linhas[li][ci];
-                        let direita = matches!(r.saida.colunas[ci].tipo, TipoCol::Numero);
-                        let escolhida = sel == Some((li, ci));
-                        row.col(|ui| {
-                            let texto = match celula {
-                                Some(t) => RichText::new(primeira_linha(t)),
-                                None => RichText::new("NULL").weak().italics(),
-                            };
-                            let texto = if escolhida {
-                                texto.background_color(ui.visuals().selection.bg_fill)
-                            } else {
-                                texto
-                            };
-                            let alinhar = if direita {
-                                Layout::right_to_left(Align::Center)
-                            } else {
-                                Layout::left_to_right(Align::Center)
-                            };
-                            let resp = ui
-                                .with_layout(alinhar, |ui| {
-                                    ui.add(Label::new(texto).truncate().sense(Sense::click()))
-                                })
-                                .inner;
-                            if resp.clicked() || resp.secondary_clicked() {
-                                nova_sel = Some((li, ci));
-                            }
-                            resp.context_menu(|ui| {
-                                if ui.button("Copiar célula").clicked() {
-                                    ctx_copiar = Some(celula.clone().unwrap_or_default());
-                                    ui.close();
-                                }
-                                if ui.button("Copiar linha").clicked() {
-                                    ctx_copiar = Some(
-                                        r.saida.linhas[li]
-                                            .iter()
-                                            .map(|c| c.clone().unwrap_or_default())
-                                            .collect::<Vec<_>>()
-                                            .join("\t"),
-                                    );
-                                    ui.close();
-                                }
-                                if ui.button("Copiar coluna").clicked() {
-                                    ctx_copiar = Some(
-                                        r.saida
-                                            .linhas
-                                            .iter()
-                                            .map(|l| l[ci].clone().unwrap_or_default())
-                                            .collect::<Vec<_>>()
-                                            .join("\n"),
-                                    );
-                                    ui.close();
-                                }
+                        for c in &r.saida.colunas {
+                            h.col(|ui| {
+                                ui.strong(&c.nome).on_hover_text(if c.tipo_nome.is_empty() {
+                                    format!("{:?}", c.tipo)
+                                } else {
+                                    c.tipo_nome.clone()
+                                });
                             });
-                            if let Some(t) = celula
-                                && (t.chars().count() > 40 || t.contains('\n'))
-                            {
-                                resp.on_hover_text(limitar(t, 2000));
+                        }
+                    })
+                    .body(|body| {
+                        body.rows(altura_linha, r.saida.linhas.len(), |mut row| {
+                            let li = row.index();
+                            row.set_selected(sel.is_some_and(|(l, _)| l == li));
+                            row.col(|ui| {
+                                ui.weak((li + 1).to_string());
+                            });
+                            for ci in 0..ncols {
+                                let celula = &r.saida.linhas[li][ci];
+                                let direita = matches!(r.saida.colunas[ci].tipo, TipoCol::Numero);
+                                let escolhida = sel == Some((li, ci));
+                                row.col(|ui| {
+                                    let texto = match celula {
+                                        Some(t) => RichText::new(primeira_linha(t)),
+                                        None => RichText::new("NULL").weak().italics(),
+                                    };
+                                    if escolhida {
+                                        // A célula toda, não só o texto, para a seleção ser vista de longe.
+                                        let moldura = ui.max_rect().expand2(egui::vec2(4.0, 1.0));
+                                        ui.painter().rect_stroke(
+                                            moldura,
+                                            0.0,
+                                            egui::Stroke::new(
+                                                1.5,
+                                                ui.visuals().selection.stroke.color,
+                                            ),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        if rolar {
+                                            rect_sel = Some(moldura);
+                                            rolou = true;
+                                        }
+                                    }
+                                    let alinhar = if direita {
+                                        Layout::right_to_left(Align::Center)
+                                    } else {
+                                        Layout::left_to_right(Align::Center)
+                                    };
+                                    let resp = ui
+                                        .with_layout(alinhar, |ui| {
+                                            ui.add(
+                                                Label::new(texto).truncate().sense(Sense::click()),
+                                            )
+                                        })
+                                        .inner;
+                                    if resp.clicked() || resp.secondary_clicked() {
+                                        nova_sel = Some((li, ci));
+                                        pedir_foco = true;
+                                    }
+                                    resp.context_menu(|ui| {
+                                        if ui.button("Copiar célula").clicked() {
+                                            ctx_copiar = Some(celula.clone().unwrap_or_default());
+                                            ui.close();
+                                        }
+                                        if ui.button("Copiar linha").clicked() {
+                                            ctx_copiar = Some(
+                                                r.saida.linhas[li]
+                                                    .iter()
+                                                    .map(|c| c.clone().unwrap_or_default())
+                                                    .collect::<Vec<_>>()
+                                                    .join("\t"),
+                                            );
+                                            ui.close();
+                                        }
+                                        if ui.button("Copiar coluna").clicked() {
+                                            ctx_copiar = Some(
+                                                r.saida
+                                                    .linhas
+                                                    .iter()
+                                                    .map(|l| l[ci].clone().unwrap_or_default())
+                                                    .collect::<Vec<_>>()
+                                                    .join("\n"),
+                                            );
+                                            ui.close();
+                                        }
+                                    });
+                                    if let Some(t) = celula
+                                        && (t.chars().count() > 40 || t.contains('\n'))
+                                    {
+                                        resp.on_hover_text(limitar(t, 2000));
+                                    }
+                                });
                             }
                         });
+                    });
+                    // A rolagem horizontal é desta área, de fora da tabela: a tabela
+                    // descarta o pedido de rolagem feito de dentro de uma célula.
+                    if let Some(rc) = rect_sel {
+                        ui.scroll_to_rect(rc, None);
                     }
                 });
-            });
             if nova_sel.is_some() {
                 r.selecionada = nova_sel;
             }
+            if rolou {
+                r.rolar_sel = false;
+            }
             if ctx_copiar.is_some() {
                 copiar = ctx_copiar;
+            }
+            // O foco do teclado fica na grade: sem ele as setas não chegariam aqui.
+            ui.interact(area, id_grade, Sense::focusable_noninteractive());
+            if pedir_foco {
+                ui.memory_mut(|m| m.request_focus(id_grade));
             }
         } else {
             ui.weak("Este comando não devolveu colunas.");
         }
 
         let _ = pal;
+        if voltar_ao_editor {
+            let a = &mut self.abas[i];
+            a.mover_cursor = Some(a.cursor);
+        }
         if let Some(t) = copiar {
             ui.ctx().copy_text(t);
         }

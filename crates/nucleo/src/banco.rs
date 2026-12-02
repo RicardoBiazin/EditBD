@@ -2,7 +2,7 @@
 
 use crate::config::Conexao;
 use crate::dialeto::Dialeto;
-use crate::erro::{Erro, Resultado};
+use crate::erro::{Erro, Posicao, Resultado};
 use std::sync::Arc;
 
 /// Categoria de uma coluna, para alinhar na grade e montar INSERTs corretos.
@@ -113,4 +113,88 @@ pub fn hex(b: &[u8]) -> String {
 /// Erro de driver com prefixo vazio: só a mensagem do banco.
 pub fn erro_banco(e: impl std::fmt::Display) -> Erro {
     Erro::Banco(e.to_string())
+}
+
+/// Posição (linha e coluna, de 1) do byte `byte` dentro de `sql`.
+pub fn posicao_do_byte(sql: &str, byte: usize) -> Posicao {
+    let mut b = byte.min(sql.len());
+    while !sql.is_char_boundary(b) {
+        b -= 1;
+    }
+    let antes = &sql[..b];
+    let linha = antes.matches('\n').count() + 1;
+    let ini = antes.rfind('\n').map(|i| i + 1).unwrap_or(0);
+    Posicao {
+        linha,
+        coluna: Some(antes[ini..].chars().count() + 1),
+    }
+}
+
+/// Posição do caractere de número `n` (a partir de 1) dentro de `sql`.
+pub fn posicao_do_char(sql: &str, n: usize) -> Posicao {
+    let byte = sql
+        .char_indices()
+        .nth(n.saturating_sub(1))
+        .map(|(i, _)| i)
+        .unwrap_or(sql.len());
+    posicao_do_byte(sql, byte)
+}
+
+/// Erro do banco com posição quando ela existe.
+pub fn erro_em(msg: String, pos: Option<Posicao>) -> Erro {
+    match pos {
+        Some(p) => Erro::BancoEm(msg, p),
+        None => Erro::Banco(msg),
+    }
+}
+
+/// Número depois de `marca` em `msg` (ex.: "at line 3"), a partir da última ocorrência.
+pub fn numero_apos(msg: &str, marca: &str) -> Option<usize> {
+    let i = msg.rfind(marca)? + marca.len();
+    let dig: String = msg[i..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    dig.parse().ok().filter(|&n| n > 0)
+}
+
+#[cfg(test)]
+mod testes_posicao {
+    use super::*;
+
+    #[test]
+    fn posicao_por_byte_e_por_char() {
+        let sql = "SELECT a,
+  b
+FROM çx";
+        assert_eq!(
+            posicao_do_byte(sql, 0),
+            Posicao {
+                linha: 1,
+                coluna: Some(1)
+            }
+        );
+        // "b" está na linha 2, coluna 3.
+        let b = sql.find('b').unwrap();
+        assert_eq!(
+            posicao_do_byte(sql, b),
+            Posicao {
+                linha: 2,
+                coluna: Some(3)
+            }
+        );
+        // "x" depois de "ç" (2 bytes) conta como 1 coluna.
+        let x = sql.find('x').unwrap();
+        assert_eq!(posicao_do_byte(sql, x).coluna, Some(7));
+        assert_eq!(posicao_do_char(sql, 11), posicao_do_byte(sql, 10));
+        // Além do fim: fica no fim, sem pânico.
+        assert_eq!(posicao_do_byte(sql, 9999).linha, 3);
+    }
+
+    #[test]
+    fn numero_depois_da_marca() {
+        assert_eq!(numero_apos("erro near 'x' at line 3", "at line "), Some(3));
+        assert_eq!(numero_apos("sem marca", "at line "), None);
+        assert_eq!(numero_apos("at line 0", "at line "), None);
+    }
 }

@@ -19,6 +19,8 @@ pub struct Item {
     /// O que será inserido (já com aspas quando o nome exige).
     pub texto: String,
     pub tipo: TipoItem,
+    /// De onde vem: a tabela de uma coluna, o schema de uma tabela.
+    pub detalhe: String,
 }
 
 #[derive(Clone, Debug)]
@@ -89,8 +91,8 @@ fn sem_aspas(s: &str) -> String {
 struct Referencias {
     /// alias (minúsculo) -> (schema, tabela)
     por_alias: HashMap<String, (Option<String>, String)>,
-    /// tabelas citadas no comando, na ordem.
-    tabelas: Vec<(Option<String>, String)>,
+    /// tabelas citadas no comando, na ordem, com o alias quando há.
+    tabelas: Vec<(Option<String>, String, Option<String>)>,
 }
 
 /// Lê `FROM/JOIN/UPDATE/INTO tabela [AS] alias [, outra alias]` do comando.
@@ -134,16 +136,18 @@ fn referencias(cmd: &str, d: Dialeto) -> Referencias {
             if i < toks.len() && txt(i).eq_ignore_ascii_case("as") {
                 i += 1;
             }
+            let mut alias = None;
             if let Some(ta) = toks.get(i)
                 && ta.tipo == Tipo::Identificador
             {
+                alias = Some(sem_aspas(txt(i)));
                 r.por_alias.insert(
                     sem_aspas(txt(i)).to_lowercase(),
                     (schema.clone(), nome.clone()),
                 );
                 i += 1;
             }
-            r.tabelas.push((schema, nome));
+            r.tabelas.push((schema, nome, alias));
             continue;
         }
         i += 1;
@@ -232,10 +236,18 @@ pub fn sugerir(
 
     let mut itens: Vec<Item> = Vec::new();
     let mut ja = std::collections::HashSet::new();
-    let mut add = |itens: &mut Vec<Item>, texto: String, tipo: TipoItem| {
-        if ja.insert((texto.to_lowercase(), tipo as u8)) {
-            itens.push(Item { texto, tipo });
+    let mut add = |itens: &mut Vec<Item>, texto: String, tipo: TipoItem, detalhe: String| {
+        if ja.insert((texto.to_lowercase(), tipo as u8, detalhe.clone())) {
+            itens.push(Item {
+                texto,
+                tipo,
+                detalhe,
+            });
         }
+    };
+    let rotulo = |s: &Option<String>, n: &str| match s {
+        Some(s) => format!("{s}.{n}"),
+        None => n.to_string(),
     };
 
     if let Some((sch, q)) = qual {
@@ -252,8 +264,14 @@ pub fn sugerir(
         });
         if let Some((s, n)) = alvo {
             if let Some(cols) = cat.colunas(s.as_deref(), &n) {
+                let de = rotulo(&s, &n);
                 for c in cols.iter().filter(|c| combina(c, prefixo)) {
-                    add(&mut itens, citar_se_preciso(d, c), TipoItem::Coluna);
+                    add(
+                        &mut itens,
+                        citar_se_preciso(d, c),
+                        TipoItem::Coluna,
+                        de.clone(),
+                    );
                 }
             }
         } else {
@@ -261,22 +279,42 @@ pub fn sugerir(
             for (s, n) in cat.tabelas() {
                 if s.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(&q)) && combina(&n, prefixo)
                 {
-                    add(&mut itens, citar_se_preciso(d, &n), TipoItem::Tabela);
+                    add(
+                        &mut itens,
+                        citar_se_preciso(d, &n),
+                        TipoItem::Tabela,
+                        s.unwrap_or_default(),
+                    );
                 }
             }
         }
     } else {
-        for (s, n) in &refs.tabelas {
+        for (s, n, alias) in &refs.tabelas {
             if let Some(cols) = cat.colunas(s.as_deref(), n) {
+                // Com alias: `ba · BENNER.sam_beneficiario`; sem: só a tabela.
+                let de = match alias {
+                    Some(a) => format!("{a} · {}", rotulo(s, n)),
+                    None => rotulo(s, n),
+                };
                 for c in cols.iter().filter(|c| combina(c, prefixo)) {
-                    add(&mut itens, citar_se_preciso(d, c), TipoItem::Coluna);
+                    add(
+                        &mut itens,
+                        citar_se_preciso(d, c),
+                        TipoItem::Coluna,
+                        de.clone(),
+                    );
                 }
             }
         }
         let mut schemas: Vec<String> = Vec::new();
         for (s, n) in cat.tabelas() {
             if combina(&n, prefixo) {
-                add(&mut itens, citar_se_preciso(d, &n), TipoItem::Tabela);
+                add(
+                    &mut itens,
+                    citar_se_preciso(d, &n),
+                    TipoItem::Tabela,
+                    s.clone().unwrap_or_default(),
+                );
             }
             if let Some(s) = s
                 && !schemas.iter().any(|x| x == &s)
@@ -286,7 +324,12 @@ pub fn sugerir(
         }
         for s in schemas {
             if combina(&s, prefixo) {
-                add(&mut itens, citar_se_preciso(d, &s), TipoItem::Schema);
+                add(
+                    &mut itens,
+                    citar_se_preciso(d, &s),
+                    TipoItem::Schema,
+                    String::new(),
+                );
             }
         }
         let minuscula = !prefixo.is_empty() && prefixo.chars().all(|c| !c.is_uppercase());
@@ -302,7 +345,7 @@ pub fn sugerir(
             } else {
                 k.to_string()
             };
-            add(&mut itens, t, TipoItem::Palavra);
+            add(&mut itens, t, TipoItem::Palavra, String::new());
         }
     }
 
@@ -456,5 +499,28 @@ mod testes {
     #[test]
     fn igual_ao_digitado_nao_sugere() {
         assert!(sug("select * from cliente|", Dialeto::Postgres).is_none());
+    }
+
+    #[test]
+    fn sugestao_diz_de_qual_tabela_vem() {
+        // Sem qualificador: o mesmo nome em duas tabelas aparece duas vezes, cada uma com a sua.
+        let r = sug(
+            "select id| from cliente c join pedido p on p.cliente_id = c.id",
+            Dialeto::Postgres,
+        )
+        .unwrap();
+        let ids: Vec<_> = r
+            .itens
+            .iter()
+            .filter(|i| i.texto == "id")
+            .map(|i| i.detalhe.as_str())
+            .collect();
+        assert_eq!(ids, vec!["c · cliente", "p · pedido"]);
+        // Com qualificador: a tabela do alias.
+        let r = sug("select c.| from public.cliente c", Dialeto::Postgres).unwrap();
+        assert!(r.itens.iter().all(|i| i.detalhe == "public.cliente"));
+        // Tabela do catálogo: o schema.
+        let r = sug("select * from cli|", Dialeto::Postgres).unwrap();
+        assert_eq!(r.itens[0].detalhe, "public");
     }
 }

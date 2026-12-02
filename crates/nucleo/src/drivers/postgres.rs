@@ -5,13 +5,15 @@
 //! lidas por cursor (`DECLARE`/`FETCH`), o que permite parar no limite de
 //! linhas sem puxar a tabela inteira.
 
-use crate::banco::{Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco};
+use crate::banco::{
+    Cancelar, Celula, Coluna, Driver, Saida, TipoCol, erro_banco, erro_em, posicao_do_char,
+};
 use crate::config::{Conexao, Tls};
 use crate::dialeto::Dialeto;
 use crate::divisor::primeira_palavra;
 use crate::erro::{Erro, Resultado};
 use postgres::config::SslMode;
-use postgres::error::SqlState;
+use postgres::error::{ErrorPosition, SqlState};
 use postgres::{Client, Config, NoTls, SimpleQueryMessage};
 use postgres_rustls::MakeTlsConnector;
 use std::sync::{Arc, Mutex};
@@ -24,6 +26,18 @@ pub struct Postgres {
     em_txn: bool,
     avisos: Arc<Mutex<Vec<String>>>,
     cancelar: Cancelar,
+}
+
+/// O PostgreSQL informa a posição (em caracteres) do erro dentro do comando.
+fn erro_pg(e: postgres::Error, sql: &str) -> Erro {
+    let pos = e
+        .as_db_error()
+        .and_then(|d| d.position())
+        .and_then(|p| match p {
+            ErrorPosition::Original(n) => Some(posicao_do_char(sql, *n as usize)),
+            _ => None,
+        });
+    erro_em(e.to_string(), pos)
 }
 
 pub fn conectar(cfg: &Conexao) -> Resultado<Box<dyn Driver>> {
@@ -318,7 +332,7 @@ impl Driver for Postgres {
             Ok(m) => m,
             Err(e) => {
                 // Erro dentro de transação deixa a transação abortada; o usuário decide.
-                return Err(erro_banco(e));
+                return Err(erro_pg(e, sql));
             }
         };
         let mut v = self.montar(msgs, limite, &tipos, &primeira, false);

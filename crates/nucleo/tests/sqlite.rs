@@ -328,3 +328,49 @@ fn conexao_invalida_vira_falha_clara() {
     }
     assert!(falhou);
 }
+
+#[test]
+fn erro_traz_a_linha_e_a_coluna_dentro_do_comando() {
+    let (dir, cfg) = banco_temp();
+    let mut d = banco::conectar(&cfg).unwrap();
+    d.executar("create table t (a integer)", 10).unwrap();
+    let e = d
+        .executar(
+            "select a,
+       b
+from t",
+            10,
+        )
+        .expect_err("coluna inexistente");
+    let p = e.posicao().expect("o SQLite informa a posição");
+    assert_eq!((p.linha, p.coluna), (2, Some(8)), "{e}");
+    // A mensagem não repete o SQL inteiro.
+    assert!(!e.to_string().contains("from t"), "{e}");
+
+    // O trabalhador entrega a posição no evento.
+    let t = Trabalhador::iniciar(cfg, Arc::new(|| {}));
+    esperar_conexao(&t);
+    t.enviar(Pedido::Executar {
+        tag: 3,
+        comandos: vec![ComandoExec {
+            texto: "select a,
+       b
+from t"
+                .into(),
+            linha: 10,
+        }],
+        limite: 10,
+        parar_no_erro: true,
+    });
+    let (ev, _) = esperar_fim(&t, 3);
+    let pos = ev
+        .iter()
+        .find_map(|e| match e {
+            Evento::Falhou { posicao, .. } => *posicao,
+            _ => None,
+        })
+        .expect("o evento de falha deveria ter a posição");
+    assert_eq!(pos.linha, 2);
+    t.fechar();
+    let _ = std::fs::remove_dir_all(dir);
+}

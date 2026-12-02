@@ -6,8 +6,8 @@ Editor de scripts SQL para vários bancos de dados, simples e rápido, feito em 
 
 ## O que faz
 
-- **Editor** com destaque de sintaxe por banco, números de linha, busca, comentar/descomentar (`Ctrl+/`) e autocompletar (palavras-chave, tabelas, colunas, `alias.`).
-- **Executar** o comando sob o cursor (`Ctrl+Enter`), a seleção ou o script inteiro (`F5`). O divisor de scripts entende `;`, blocos PL/SQL com `/`, `GO` do SQL Server, `DELIMITER` do MySQL, `$$` do PostgreSQL e triggers do SQLite. **Cancelar** (`Shift+F5`) interrompe o comando no servidor.
+- **Editor** com destaque de sintaxe por banco (uma cor para cada tipo: comandos, cláusulas, funções, tipos, números, textos, comentários), formatador de SQL (`Ctrl+Shift+F`), números de linha, busca, comentar/descomentar (`Ctrl+/`) e autocompletar (palavras-chave, tabelas, colunas, `alias.`).
+- **Executar** o comando sob o cursor (`Ctrl+Enter`), a seleção ou o script inteiro (`F5`). O divisor de scripts entende `;`, blocos PL/SQL com `/`, `GO` do SQL Server, `DELIMITER` do MySQL, `$$` do PostgreSQL e triggers do SQLite. **Cancelar** (`Shift+F5`) interrompe o comando no servidor. Quando um comando falha, o editor marca a linha e a mensagem informa a linha, a coluna e o motivo.
 - **Resultados** em grade com milhares de linhas sem travar, "buscar mais", copiar célula/linha/coluna, exportar CSV e gerar `INSERT`s a partir do resultado.
 - **Painel lateral** com conexões, schemas, tabelas, views e colunas. Botão direito numa tabela gera `SELECT`, `INSERT`, `UPDATE`, `DELETE` e o DDL.
 - **Auto save de verdade:** toda aba é gravada 1 s depois de parar de digitar, também sem arquivo. Se o programa ou o Windows cair, tudo volta ao reabrir. Abas ligadas a um arquivo `.sql` gravam nele também, sem sobrescrever se o arquivo mudou por fora.
@@ -43,6 +43,8 @@ Pegue o `EditBD.exe` na página de [Releases](https://github.com/RicardoBiazin/E
 | `Shift+F5` | Cancelar |
 | `Ctrl+Espaço` | Autocompletar |
 | `Ctrl+/` | Comentar/descomentar |
+| `Ctrl+Shift+F` | Formatar SQL (seleção ou script inteiro) |
+| `F6` | Ir para os resultados (setas andam pelas células, `Esc` volta ao editor) |
 | `Ctrl+F`, `F3` | Buscar, próximo |
 | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` | Novo, abrir, salvar, salvar como |
 | `Ctrl+W`, `Ctrl+Shift+T` | Fechar aba, reabrir a última fechada |
