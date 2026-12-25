@@ -1,5 +1,7 @@
 # EditBD
 
+**Página da ferramenta:** https://biazin.com.br/ferramentas/editbd/
+
 Editor de scripts SQL para vários bancos de dados, simples e rápido, feito em Rust. Um único `.exe` para Windows, sem instalador. Pense num SQL Developer ou DBeaver enxuto: escrever, rodar e guardar scripts, com as conexões protegidas.
 
 **Bancos suportados:** Oracle, PostgreSQL, MySQL/MariaDB, SQL Server e SQLite.
